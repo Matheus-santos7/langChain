@@ -1,74 +1,78 @@
 import {
-    END,
-    MessagesZodMeta,
-    START,
-    StateGraph,
-} from '@langchain/langgraph'
-import { withLangGraph } from '@langchain/langgraph/zod'
-import { BaseMessage } from 'langchain'
-import { z } from 'zod/v3'
-import { identifyIntent } from './nodes/identifyIntentNode.ts'
-import { chatResponseNode } from './nodes/chatResponseNode.ts'
-import { upperCaseNode } from './nodes/upperCaseNode.ts'
-import { lowerCaseNode } from './nodes/lowerCaseNode.ts'
-import { fallbackNode } from './nodes/fallbackNode.ts'
+  StateGraph,
+  START,
+  END,
+  MessagesZodMeta,
+} from "@langchain/langgraph";
+import { withLangGraph } from "@langchain/langgraph/zod";
+import type { BaseMessage } from '@langchain/core/messages';
 
+import { createSchedulerNode } from './nodes/schedulerNode.ts';
+import { createCancellerNode } from './nodes/cancellerNode.ts';
+import { createIdentifyIntentNode} from "./nodes/identifyIntentNode.ts";
+import { createMessageGeneratorNode } from "./nodes/messageGeneratorNode.ts";
 
-const GraphState = z.object({
-    messages: withLangGraph(
-        z.custom<BaseMessage[]>(),
-        MessagesZodMeta
-    ),
-    output: z.string(),
-    command: z.enum(['uppercase', 'lowercase', 'unknown'])
-})
+import { z } from "zod/v3";
+import { OpenRouterService } from "../services/openRouterService.ts";
+import { AppointmentService } from "../services/appointmentService.ts";
 
-export type GraphState = z.infer<typeof GraphState>
+const AppointmentStateAnnotation = z.object({
+  messages: withLangGraph(
+    z.custom<BaseMessage[]>(),
+    MessagesZodMeta),
 
-export function buildGraph() {
-    const workflow = new StateGraph({
-        stateSchema: GraphState
-    })
+  patientName: z.string().optional(),
 
-    .addNode("identifyIntent", identifyIntent)
-    .addNode("chatResponse", chatResponseNode)
+  intent: z.enum(['schedule', 'cancel', 'unknown']).optional(),
+  professionalId: z.number().optional(),
+  professionalName: z.string().optional(),
+  datetime: z.string().optional(),
+  reason: z.string().optional(),
 
-    .addNode('uppercase', upperCaseNode)
-    .addNode('lowercase', lowerCaseNode)
-    .addNode('fallback', fallbackNode)
-    // .addNode("identifyIntent", (state: GraphState) => {
+  actionSuccess: z.boolean().optional(),
+  actionError: z.string().optional(),
+  appointmentData: z.any().optional(),
 
-    //     return {
-    //         ...state,
-    //         output: 'test',
-    //     }
-    // })
+  error: z.string().optional(),
+});
 
-    .addEdge(START, "identifyIntent")
+export type GraphState = z.infer<typeof AppointmentStateAnnotation>;
+
+export function buildAppointmentGraph(llmClient: OpenRouterService, appoinmentService: AppointmentService) {
+
+  // Build workflow graph
+  const workflow = new StateGraph({
+    stateSchema: AppointmentStateAnnotation,
+  })
+    .addNode('identifyIntent', createIdentifyIntentNode(llmClient))
+    .addNode('schedule', createSchedulerNode(appoinmentService))
+    .addNode('cancel', createCancellerNode(appoinmentService))
+    .addNode('message', createMessageGeneratorNode(llmClient))
+
+    // Flow
+    .addEdge(START, 'identifyIntent')
+
+    // Route based on intent
     .addConditionalEdges(
-        "identifyIntent",
-        (state: GraphState) => {
-            switch(state.command) {
-                case 'uppercase':
-                    return 'uppercase';
-                case 'lowercase':
-                    return 'lowercase';
-                default:
-                    return 'fallback'
-            }
-        },
-        {
-            'uppercase': 'uppercase',
-            'lowercase': 'lowercase',
-            'fallback': 'fallback',
+      'identifyIntent',
+      (state: GraphState): string => {
+        if (state.error || !state.intent || state.intent === 'unknown') {
+          return 'message';
         }
+
+        console.log(`➡️  Routing based on intent: ${state.intent}`);
+        return state.intent
+      },
+      {
+        schedule: 'schedule',
+        cancel: 'cancel',
+        message: 'message',
+      }
     )
-    .addEdge("uppercase", "chatResponse")
-    .addEdge("lowercase", "chatResponse")
-    .addEdge("fallback", "chatResponse")
 
-    .addEdge("chatResponse", END)
+    .addEdge('schedule', 'message')
+    .addEdge('cancel', 'message')
+    .addEdge('message', END);
 
-
-    return workflow.compile()
+  return workflow.compile();
 }

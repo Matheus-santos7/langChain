@@ -1,9 +1,7 @@
 {
   "node_version": "20",
   "graphs": {
-    "agent": "./src/graph/factory.ts:graph"
+    "medical_appointments": "./src/graph/factory.ts:graph"
   },
-  "env": ".env",
-  "dependencies": ["."],
-  "image_distro": "wolfi"
+  "env": ".env"
 }
