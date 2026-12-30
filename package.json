@@ -1,7 +1,7 @@
 {
   "name": "prompt-chaining-article-generator",
   "version": "1.0.0",
-  "description": "Technical article generator using LangChain prompt chaining with reusable templates",
+  "description": "Medical appointment agent that understands free text to book and cancel, built with LangGraph and LangChain",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
@@ -17,8 +17,8 @@
   },
   "keywords": [
     "langchain",
-    "prompt-chaining",
-    "article-generator",
+    "langgraph",
+    "ai-agent",
     "openrouter",
     "ollama"
   ],
